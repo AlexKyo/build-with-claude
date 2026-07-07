@@ -250,6 +250,13 @@ def _discover_apps():
         # helper shouldn't land in the visible menu.
         if mod.startswith("_"):
             continue
+        # switch_claude is a "return to here" app that only makes sense
+        # in UIFlow's stock launcher (it sets boot_option=2 to boot
+        # /flash/main.py). Hide it from OUR menu -- it'd be a redundant
+        # no-op here. UIFlow's launcher lists all of /flash/apps/, so it
+        # still shows up over there, which is exactly where we want it.
+        if mod == "switch_claude":
+            continue
         display = mod.replace("_", " ")
         out.append((display, mod))
     return out
