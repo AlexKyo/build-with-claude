@@ -34,6 +34,52 @@ PASSWORD = "cardconnect"
 CONNECT_TIMEOUT_MS = 8000
 
 
+# --- USER WIFI CONFIG ----------------------------------------------------
+# Optional override of the event defaults above. The WiFi Setup app
+# (apps/wifi_setup.py) writes /flash/wifi.json from the device; at
+# connect() time we prefer those credentials and fall back to the
+# event SSID/PASSWORD when the file is missing or unreadable. Kept in
+# pure Python (no NVS) for the same deterministic-boot reason the rest
+# of this module avoids NVS.
+_CONFIG_PATH = "/flash/wifi.json"
+
+
+def load_config():
+    """Return {"ssid", "password"} from /flash/wifi.json, or None.
+
+    None if the file is missing, unreadable, or doesn't validate.
+    Never raises -- a missing or corrupt file simply means "use the
+    event defaults". An open network is stored with an empty password.
+    """
+    try:
+        import json
+        with open(_CONFIG_PATH, "r") as f:
+            data = json.load(f)
+        ssid = data.get("ssid")
+        password = data.get("password")
+        if isinstance(ssid, str) and isinstance(password, str) and ssid:
+            return {"ssid": ssid, "password": password}
+    except Exception:
+        pass
+    return None
+
+
+def save_config(ssid, password):
+    """Persist user WiFi credentials to /flash/wifi.json (overwrite)."""
+    import json
+    with open(_CONFIG_PATH, "w") as f:
+        json.dump({"ssid": ssid, "password": password}, f)
+
+
+def clear_config():
+    """Delete the user WiFi config if present. Idempotent."""
+    try:
+        import os
+        os.remove(_CONFIG_PATH)
+    except OSError:
+        pass
+
+
 def connect(timeout_ms=CONNECT_TIMEOUT_MS):
     """Try to connect to the event WiFi. Returns a status dict.
 
@@ -51,6 +97,12 @@ def connect(timeout_ms=CONNECT_TIMEOUT_MS):
     import network
     import time
 
+    # Prefer user-saved credentials (/flash/wifi.json, written by the
+    # WiFi Setup app) over the event defaults baked in above.
+    cfg = load_config()
+    ssid = cfg["ssid"] if cfg else SSID
+    password = cfg["password"] if cfg else PASSWORD
+
     sta = network.WLAN(network.STA_IF)
     if not sta.active():
         sta.active(True)
@@ -59,7 +111,7 @@ def connect(timeout_ms=CONNECT_TIMEOUT_MS):
         info = sta.ifconfig()
         return {
             "ok": True,
-            "ssid": SSID,
+            "ssid": ssid,
             "ip": info[0],
             "rssi": _safe_rssi(sta),
             "elapsed_ms": 0,
@@ -67,11 +119,11 @@ def connect(timeout_ms=CONNECT_TIMEOUT_MS):
 
     t0 = time.ticks_ms()
     try:
-        sta.connect(SSID, PASSWORD)
+        sta.connect(ssid, password)
     except Exception as e:
         return {
             "ok": False,
-            "ssid": SSID,
+            "ssid": ssid,
             "err": "connect call failed: {}".format(e),
             "elapsed_ms": time.ticks_diff(time.ticks_ms(), t0),
         }
@@ -80,7 +132,7 @@ def connect(timeout_ms=CONNECT_TIMEOUT_MS):
         if time.ticks_diff(time.ticks_ms(), t0) > timeout_ms:
             return {
                 "ok": False,
-                "ssid": SSID,
+                "ssid": ssid,
                 "err": "no IP within {}ms".format(timeout_ms),
                 "elapsed_ms": time.ticks_diff(time.ticks_ms(), t0),
             }
