@@ -205,6 +205,16 @@ def _scan_networks():
         sta = network.WLAN(network.STA_IF)
         if not sta.active():
             sta.active(True)
+        # Abort any in-flight connect attempt the boot wifi_event.connect()
+        # left running in the background. While the STA is busy trying to
+        # associate, sta.scan() returns an empty list (and can block on
+        # some builds), so the user would see "no networks" even in a
+        # room full of APs. Disconnecting first makes scan behave.
+        try:
+            sta.disconnect()
+            time.sleep_ms(300)
+        except Exception:
+            pass
         seen = {}
         for row in sta.scan():
             # ESP32 MicroPython scan tuple:
@@ -293,8 +303,12 @@ def _password_input(kb, ssid):
         _text(_truncate(ssid, _W - 20), 10, _CONTENT_TOP + 14, _CREAM, _BLACK, 1)
         field_y = _CONTENT_TOP + 42
         _LCD.fillRect(8, field_y, _W - 16, 22, _DARK)
+        # Show the password in the clear -- masked '*' entry is nearly
+        # unusable on this tiny screen with no feedback. It's a personal
+        # device the user is holding, so shoulder-surfing isn't the
+        # threat here; usability is.
         if pw:
-            _text("*" * len(pw), 14, field_y + 5, _ORANGE, _DARK, 1)
+            _text("".join(pw), 14, field_y + 5, _ORANGE, _DARK, 1)
         else:
             _text("(type password)", 14, field_y + 5, _GRAY_MID, _DARK, 1)
         t = _wait_key(kb)
